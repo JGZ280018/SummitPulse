@@ -55,11 +55,23 @@ def load_system_settings() -> Dict[str, Any]:
                     defaults[k] = v
         except Exception:
             pass
+
+    # Guard against accidental autofill of phone/email into Google OAuth Client ID
+    cid = str(defaults.get("google_client_id") or "").strip()
+    if cid and not cid.endswith(".apps.googleusercontent.com"):
+        defaults["google_client_id"] = ""
+        defaults["google_client_secret"] = ""
     return defaults
 
 
 def save_system_settings(updates: Dict[str, Any]) -> Dict[str, Any]:
     current = load_system_settings()
+    if "google_client_id" in updates and updates["google_client_id"] is not None:
+        raw_cid = str(updates["google_client_id"]).strip()
+        if raw_cid and not raw_cid.endswith(".apps.googleusercontent.com"):
+            raise ValueError(
+                "Google Client ID 格式无效：必须是 Google Cloud 控制台生成的 xxx.apps.googleusercontent.com 凭证（请勿填写手机号或邮箱；若无需开发者直连可留空直接使用免配置日历订阅）"
+            )
     allowed_keys = {
         "google_client_id",
         "google_client_secret",

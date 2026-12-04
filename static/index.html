@@ -207,7 +207,11 @@
                 <h3 style="font-size:1.12rem;">请选择左侧一条记录查看轨迹与剖面</h3>
               </div>
               <div id="act-map" class="map-container"></div>
-              <div id="act-stream-kpis" class="kpi-grid" style="grid-template-columns:repeat(4,1fr); margin-top:14px; margin-bottom:10px;"></div>
+              <div id="act-coord-bar" style="margin-top:8px; padding:7px 12px; border-radius:8px; background:rgba(56,189,248,0.1); border:1px solid rgba(56,189,248,0.28); font-size:0.8rem; color:#bae6fd; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                <span id="act-coord-text">👆 在下方海拔曲线滑动或点击任意位置，地图将实时同步定位对应经纬度点</span>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:0.74rem;" onclick="copyCoordText('act')">📋 复制坐标</button>
+              </div>
+              <div id="act-stream-kpis" class="kpi-grid" style="grid-template-columns:repeat(4,1fr); margin-top:12px; margin-bottom:10px;"></div>
               <div id="elev-chart" class="chart-box" style="height:240px;"></div>
             </div>
           </div>
@@ -297,26 +301,26 @@
 
           <div class="grid-2" style="margin-bottom:20px;">
             <div class="card">
-              <h3 style="font-size:1.02rem; margin-bottom:10px;">📱 手机与电脑跨端安装使用指南</h3>
+              <h3 style="font-size:1.02rem; margin-bottom:10px;">📱 安卓手机扫码直装 APK（绕开微信 .apk.1 拦截）</h3>
               <div style="display:flex; align-items:center; gap:14px; margin-bottom:12px;">
-                <img src="/static/icons/icon-192.png" alt="雪山图标" style="width:56px; height:56px; border-radius:14px;" />
-                <div style="font-size:0.84rem; color:var(--text-secondary);">
-                  <div><strong>局域网手机直连地址：</strong> <code id="lan-url-text" style="color:var(--accent-glacier);"></code></div>
-                  <div style="margin-top:4px;"><strong>户外 4G/5G 全球独立访问：</strong> 运行项目内 <code>scripts/start_public.ps1</code> 即可生成免费 HTTPS 公网地址，或通过 <code>Dockerfile</code> / <code>render.yaml</code> 一键部署上云。</div>
+                <img src="/static/icons/apk-install-qr.png" alt="扫码安装APK" style="width:108px; height:108px; border-radius:10px; border:2px solid rgba(56,189,248,0.5); flex-shrink:0; background:#fff;" />
+                <div style="font-size:0.82rem; color:var(--text-secondary);">
+                  <div style="color:#fcd34d; font-weight:600; margin-bottom:4px;">⚠️ 为什么微信里收到的 APK 装不了？</div>
+                  <div>微信传输安装包会自动把后缀篡改为 <code>.apk.1</code> 导致无法安装！请使用<strong>手机系统相机或自带浏览器</strong>扫左侧二维码直接下载安装（国内加速直链），或在 GitHub Releases 下载 <code>.zip</code> 压缩包解压安装。</div>
+                  <div style="margin-top:6px;"><strong>局域网手机网页直连：</strong> <code id="lan-url-text" style="color:var(--accent-glacier);"></code></div>
                 </div>
               </div>
-              <div style="font-size:0.82rem; color:var(--text-secondary); background:rgba(8,16,29,0.55); padding:12px; border-radius:10px;">
-                <div><strong>把“雪山攀登图标”装到手机桌面：</strong></div>
-                <div>• <strong>iPhone (Safari)</strong>：打开网址 → 点击底部「分享」按钮 → 选择「添加到主屏幕」。</div>
-                <div>• <strong>Android / 电脑 Chrome / Edge</strong>：点击地址栏右侧或菜单中的「安装应用 / 添加到主屏幕」。</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <a class="btn btn-primary btn-sm" href="https://ghfast.top/https://github.com/JGZ280018/SummitPulse/releases/latest/download/SummitPulse-Android.apk" target="_blank" rel="noopener">📥 国内加速下载 APK</a>
+                <a class="btn btn-secondary btn-sm" href="https://github.com/JGZ280018/SummitPulse/releases/latest" target="_blank" rel="noopener">🔗 打开 GitHub Releases (含微信免改名 .zip)</a>
               </div>
             </div>
 
             <div class="card">
-              <h3 style="font-size:1.02rem; margin-bottom:10px;">🛠️ 3 步激活多用户网页端 Google 登录与 AI 深度攻略</h3>
-              <form id="wizard-form">
+              <h3 style="font-size:1.02rem; margin-bottom:10px;">🛠️ 可选高级配置（AI 攻略 / 开发者 Google OAuth）</h3>
+              <form id="wizard-form" autocomplete="off">
                 <div class="form-group">
-                  <label>第 1 步：将此回调地址填入 Google Cloud OAuth 客户端「已获授权的重定向 URI」</label>
+                  <label>Google Cloud OAuth 重定向 URI（仅开发者配置静默 API 直写时使用）</label>
                   <div style="display:flex; gap:6px;">
                     <input id="wiz-redirect-uri" type="text" class="input-control" style="font-size:0.8rem;" readonly />
                     <button type="button" class="btn btn-secondary btn-sm" onclick="copyInput('wiz-redirect-uri')">复制</button>
@@ -324,12 +328,12 @@
                 </div>
                 <div class="grid-2" style="gap:10px;">
                   <div class="form-group">
-                    <label>Google OAuth Client ID</label>
-                    <input id="wiz-gclient-id" type="text" class="input-control" placeholder="xxx.apps.googleusercontent.com" />
+                    <label>开发者 OAuth Client ID（勿填手机号）</label>
+                    <input id="wiz-gclient-id" type="text" autocomplete="off" data-lpignore="true" class="input-control" placeholder="必须以 .apps.googleusercontent.com 结尾" />
                   </div>
                   <div class="form-group">
-                    <label>Google OAuth Client Secret</label>
-                    <input id="wiz-gclient-secret" type="password" class="input-control" placeholder="GOCSPX-..." />
+                    <label>开发者 OAuth Client Secret</label>
+                    <input id="wiz-gclient-secret" type="password" autocomplete="new-password" data-lpignore="true" class="input-control" placeholder="GOCSPX-...（无凭证请留空）" />
                   </div>
                 </div>
                 <div class="grid-2" style="gap:10px;">
@@ -559,15 +563,20 @@
         <a id="tp-btn-gpx" class="btn btn-gold btn-sm" href="#" download>⌚ 导出标准 .gpx 到高驰手表导航</a>
       </div>
 
-      <div class="grid-2" style="gap:14px; margin-bottom:14px;">
+      <div class="grid-2" style="gap:14px; margin-bottom:10px;">
         <div>
-          <div style="font-size:0.82rem; font-weight:600; margin-bottom:6px; color:var(--accent-glacier);">🗺️ 真实山野步道轨迹与营地/垭口航点</div>
-          <div id="tp-map" class="map-container" style="height:270px;"></div>
+          <div style="font-size:0.82rem; font-weight:600; margin-bottom:6px; color:var(--accent-glacier);">🗺️ 真实连续山野轨迹与营地/垭口航点</div>
+          <div id="tp-map" class="map-container" style="height:280px;"></div>
         </div>
         <div>
-          <div style="font-size:0.82rem; font-weight:600; margin-bottom:6px; color:var(--accent-gold);">📈 卫星实测高程与坡度剖面曲线</div>
-          <div id="tp-elev-chart" class="chart-box" style="height:270px; background:rgba(8,16,29,0.55); border-radius:12px; padding:6px;"></div>
+          <div style="font-size:0.82rem; font-weight:600; margin-bottom:6px; color:var(--accent-gold);">📈 卫星实测高程剖面（点击/滑动曲线同步定位左图经纬度）</div>
+          <div id="tp-elev-chart" class="chart-box" style="height:280px; background:rgba(8,16,29,0.55); border-radius:12px; padding:6px;"></div>
         </div>
+      </div>
+
+      <div id="tp-coord-bar" style="margin-bottom:14px; padding:8px 13px; border-radius:10px; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.34); font-size:0.82rem; color:#e0f2fe; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <span id="tp-coord-text">👆 请在右上方海拔曲线滑动或点击任意海拔位置，左侧地图将实时闪烁并聚焦对应经纬度点</span>
+        <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:0.75rem;" onclick="copyCoordText('tp')">📋 复制经纬度</button>
       </div>
 
       <div>

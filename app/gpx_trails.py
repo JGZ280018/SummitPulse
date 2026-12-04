@@ -132,6 +132,59 @@ def stitch_polylines_topologically(
     return ordered
 
 
+async def bridge_segment_gaps_via_foot_router(
+    segments: List[List[Dict[str, Any]]],
+    max_bridge_gap_m: float = 5000.0,
+) -> List[List[Dict[str, Any]]]:
+    """
+    Connects broken trail gaps (<= max_bridge_gap_m) between adjacent ordered segments
+    using OpenStreetMap's dedicated mountain hiking/footpath router (`routed-foot`),
+    producing a single continuous unbroken trail just like top-downloaded 2bulu tracks.
+    """
+    if len(segments) <= 1:
+        return segments
+
+    merged_list: List[List[Dict[str, Any]]] = [list(segments[0])]
+    async with httpx.AsyncClient(timeout=10.0, headers={"User-Agent": "SummitPulse/2.2"}) as client:
+        for nxt in segments[1:]:
+            prev_end = merged_list[-1][-1]
+            nxt_start = nxt[0]
+            gap_m = haversine_m(prev_end["lat"], prev_end["lon"], nxt_start["lat"], nxt_start["lon"])
+            if gap_m <= 180.0:
+                merged_list[-1].extend(nxt)
+                continue
+            if gap_m <= max_bridge_gap_m:
+                try:
+                    coords = f"{prev_end['lon']},{prev_end['lat']};{nxt_start['lon']},{nxt_start['lat']}"
+                    r = await client.get(
+                        f"https://routing.openstreetmap.de/routed-foot/route/v1/driving/{coords}",
+                        params={"overview": "full", "geometries": "geojson"},
+                    )
+                    if r.status_code == 200:
+                        routes = (r.json() or {}).get("routes") or []
+                        if routes and routes[0].get("distance", 9e9) <= gap_m * 3.2:
+                            bridge_coords = routes[0]["geometry"]["coordinates"]
+                            e1 = float(prev_end.get("ele") or 0.0)
+                            e2 = float(nxt_start.get("ele") or e1)
+                            n_b = max(1, len(bridge_coords) - 1)
+                            bridge_pts = [
+                                {
+                                    "lat": round(float(c[1]), 6),
+                                    "lon": round(float(c[0]), 6),
+                                    "ele": round(e1 + (e2 - e1) * (idx / n_b), 1),
+                                }
+                                for idx, c in enumerate(bridge_coords[1:-1], start=1)
+                            ]
+                            merged_list[-1].extend(bridge_pts)
+                            merged_list[-1].extend(nxt)
+                            continue
+                except Exception:
+                    pass
+            merged_list.append(list(nxt))
+
+    return merged_list
+
+
 async def fill_missing_elevations(points: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     if not points:
         return points
@@ -655,6 +708,7 @@ async def fetch_overpass_named_trail_track(trail_name: str, bbox: List[float]) -
             chains.append(seg)
 
     stitched = stitch_polylines_topologically(chains, merge_threshold_m=180.0)
+    stitched = await bridge_segment_gaps_via_foot_router(stitched, max_bridge_gap_m=4500.0)
     flat_pts = [p for s in stitched for p in s]
     # Thin if huge before SRTM DEM query
     if len(flat_pts) > 600:
@@ -756,9 +810,10 @@ async def fetch_waymarked_relation_track(relation_id: int) -> Dict[str, Any]:
     if not raw_chains:
         raise ValueError("未能解析到足够轨迹坐标点")
 
-    # 2. Run topological stitcher across all sub-chains so unordered/reversed OSM sub-chains snap end-to-end!
+    # 2. Run topological stitcher + OSM hiking foot-router gap bridger so broken segments become continuous!
     stitched_chains = stitch_polylines_topologically(raw_chains, merge_threshold_m=200.0)
-    stats = analyze_track_segments(stitched_chains, jump_split_threshold_m=350.0)
+    stitched_chains = await bridge_segment_gaps_via_foot_router(stitched_chains, max_bridge_gap_m=5000.0)
+    stats = analyze_track_segments(stitched_chains, jump_split_threshold_m=800.0)
 
     tags = det.get("tags") or {}
     return {

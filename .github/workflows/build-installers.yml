@@ -66,12 +66,16 @@ jobs:
             --out ../SummitPulse-Android.apk \
             app-release-aligned.apk
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose ../SummitPulse-Android.apk
+          cd ..
+          zip -9 SummitPulse-Android-WeChat-Unzip.zip SummitPulse-Android.apk
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: SummitPulse-Android-APK
-          path: SummitPulse-Android.apk
+          path: |
+            SummitPulse-Android.apk
+            SummitPulse-Android-WeChat-Unzip.zip
 
   build-windows-exe:
     name: Build Windows Desktop Installer (EXE)
@@ -130,15 +134,18 @@ jobs:
       - name: Create or Update Latest Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: "SummitPulse 雪峰脉搏 v1.1.0 (修复轨迹翻折 + 65条全球/江浙沪经典步道库)"
+          tag_name: v1.2.0
+          name: "SummitPulse 雪峰脉搏 v1.2.0 (连续无断口山野轨迹 + 海拔经纬度双向联动 + 微信免改名安装包)"
           body: |
-            ### 🏔️ SummitPulse · 雪峰脉搏 v1.1.0 更新日志与下载
-            - **🛠️ 修复多段轨迹来回翻折与飞线 Bug**：新增首尾双向拓扑拼接算法与多分段独立绘制引擎，彻底消除跨湖/跨山直线飞线与虚高里程（如西湖标毅线精准还原为 26km/+2058m）。
-            - **🗺️ 扩充至 65 条国内外真实步道库 + 按城市范围智能搜山**：新增杭州全系 10 条（西湖标毅、十里琅珰九溪、爱心线、午潮山、径山古道、浙西三尖、天目七尖、吴越古道等）、江浙沪皖、京津冀、大湾区、川西云贵西北及海外名径；支持搜任意城市名自动检索周边 50km 公开穿越线与实测山野古道。
-            - **📱 安卓手机端 (`SummitPulse-Android.apk`)**：正式签名版，下载直接安装。
-            - **💻 Windows 电脑端 (`SummitPulse-Windows.exe`)**：单文件免安装桌面版，双击即用。
+            ### 🏔️ SummitPulse · 雪峰脉搏 v1.2.0 更新亮点与下载
+            - **🗺️ 全库 64 条两步路热门级连续完整山野轨迹**：切换至 OpenStreetMap 专业登山步道寻路引擎 (`routed-foot`)，实现全线单段连续闭合/穿越无断口，在线导入步道自动补齐断口。
+            - **📍 海拔剖面图 ↔ 地图经纬度点双向实时联动**：在路线预览与历史手表轨迹页滑动/点击海拔曲线任意位置，地图同步移动呼吸光标、聚焦居中并支持一键复制精确经纬度。
+            - **📅 Google 日历免配置直通 & 防误填保护**：清除自动填充干扰，无需开发者 Client ID 即可一键添加日历或订阅天气动态更新。
+            - **📱 解决微信传文件自动变成 `.apk.1` 无法安装问题**：
+              - 推荐方式：用**手机系统自带浏览器**打开下方 `SummitPulse-Android.apk`（或扫电脑端「设置」页二维码）直接下载安装；
+              - 微信传输方式：下载下方 **`SummitPulse-Android-WeChat-Unzip.zip`** 发到微信，在手机解压即可直接点击安装（不会被微信篡改后缀为 `.apk.1`）！
           files: |
             SummitPulse-Android.apk
+            SummitPulse-Android-WeChat-Unzip.zip
             SummitPulse-Windows.exe
           prerelease: false

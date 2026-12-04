@@ -987,5 +987,8 @@ async def api_public_settings(request: Request):
 @app.post("/api/settings/wizard")
 async def api_save_wizard_settings(body: WizardSettingsRequest, request: Request):
     updates = body.model_dump(exclude_none=True)
-    save_system_settings(updates)
+    try:
+        save_system_settings(updates)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return await api_public_settings(request)

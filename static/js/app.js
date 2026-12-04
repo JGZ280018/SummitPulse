@@ -21,7 +21,79 @@ const state = {
   tpLayer: null,
   tpElevChart: null,
   previewTrail: null,
+  actTrackPts: [],
+  hoverMarkers: { act: null, tp: null },
+  lastCoords: { act: '', tp: '' },
 };
+
+window.copyCoordText = function (prefix) {
+  const val = state.lastCoords[prefix];
+  if (!val) {
+    showToast('请先在海拔曲线上滑动或点击选择轨迹点');
+    return;
+  }
+  navigator.clipboard.writeText(val);
+  showToast(`已复制经纬度坐标：${val}`);
+};
+
+function syncPointToMap(prefix, map, pt, shouldCenter = false) {
+  if (!map || !pt || Math.abs(pt.lat) < 0.01 || Math.abs(pt.lon) < 0.01) return;
+  const latlng = [pt.lat, pt.lon];
+  state.lastCoords[prefix] = `${pt.lat.toFixed(6)}, ${pt.lon.toFixed(6)}`;
+
+  const textEl = document.getElementById(`${prefix}-coord-text`);
+  if (textEl) {
+    textEl.innerHTML = `📍 <strong>海拔对应点</strong>：北纬 <code>${pt.lat.toFixed(6)}°</code> , 东经 <code>${pt.lon.toFixed(6)}°</code> · 里程 <strong>${pt.d_km}km</strong> · 海拔 <strong>${pt.ele}m</strong> · 坡度 ${pt.slope || 0}%`;
+  }
+
+  let hm = state.hoverMarkers[prefix];
+  if (!hm) {
+    const halo = L.circleMarker(latlng, { radius: 14, color: '#38bdf8', weight: 2, fillColor: '#38bdf8', fillOpacity: 0.25, interactive: false }).addTo(map);
+    const dot = L.circleMarker(latlng, { radius: 6, color: '#ffffff', weight: 2.5, fillColor: '#0284c7', fillOpacity: 1 }).addTo(map);
+    hm = { halo, dot };
+    state.hoverMarkers[prefix] = hm;
+  } else {
+    if (!map.hasLayer(hm.halo)) hm.halo.addTo(map);
+    if (!map.hasLayer(hm.dot)) hm.dot.addTo(map);
+    hm.halo.setLatLng(latlng);
+    hm.dot.setLatLng(latlng);
+  }
+
+  if (shouldCenter) {
+    map.setView(latlng, Math.max(map.getZoom(), 14), { animate: true });
+    hm.dot.bindPopup(
+      `<div style="font-size:12px; line-height:1.5;"><strong>🏔️ 里程 ${pt.d_km} km · 海拔 ${pt.ele} m</strong><br/>纬度: ${pt.lat.toFixed(6)}°<br/>经度: ${pt.lon.toFixed(6)}°<br/>坡度: ${pt.slope || 0}%</div>`
+    ).openPopup();
+  }
+}
+
+function bindChartMapInteraction(chart, prefix, getMap, getPts) {
+  if (!chart || chart._spBound) return;
+  chart._spBound = true;
+
+  chart.on('updateAxisPointer', (event) => {
+    const axesInfo = event.axesInfo && event.axesInfo[0];
+    if (!axesInfo || axesInfo.value === undefined) return;
+    const pts = getPts() || [];
+    const idx = Number(axesInfo.value);
+    if (pts[idx]) {
+      syncPointToMap(prefix, getMap(), pts[idx], false);
+    }
+  });
+
+  chart.getZr().on('click', (params) => {
+    const pts = getPts() || [];
+    if (!pts.length) return;
+    const pointInPixel = [params.offsetX, params.offsetY];
+    if (chart.containPixel('grid', pointInPixel)) {
+      const xIndex = chart.convertFromPixel({ seriesIndex: 0 }, pointInPixel)[0];
+      const idx = Math.max(0, Math.min(pts.length - 1, Math.round(xIndex)));
+      if (pts[idx]) {
+        syncPointToMap(prefix, getMap(), pts[idx], true);
+      }
+    }
+  });
+}
 
 function showToast(msg, duration = 3500) {
   const wrap = document.getElementById('toast-container');
@@ -136,8 +208,8 @@ function updateUserChrome() {
     btnBind.textContent = '🔑 登录 Google 账号并关联日历';
     btnUnbind.classList.add('hidden');
   } else {
-    gBox.innerHTML = `<span class="badge badge-matched">当前使用免配置日历通道</span><div style="margin-top:6px;">管理员可在「设置 → 配置向导」填入 Google Cloud OAuth 凭证开启网页直连；未填凭证时可直接使用右侧<strong>动态 .ics 订阅源</strong>或计划里的<strong>一键添加 Google 网页日历按钮</strong>！</div>`;
-    btnBind.textContent = '🔑 登录 Google 账号（去配置 OAuth）';
+    gBox.innerHTML = `<span class="badge badge-easy_fit">✅ 免开发者配置通道已就绪</span><div style="margin-top:6px;">无需配置复杂的开发者 OAuth ID！在计划中点击<strong>「一键推送日历」</strong>可直接通过右侧<strong>动态 .ics 订阅地址</strong>同步更新天气，或点击下方每日快捷链接直接唤起浏览器中已登录的 Google 日历保存。</div>`;
+    btnBind.textContent = '📅 查看或添加行程到 Google 日历';
     btnUnbind.classList.add('hidden');
   }
 }
@@ -321,11 +393,21 @@ function buildAntiFoldSegments(pts) {
   return segs;
 }
 
-function addSegmentedTrackToGroup(group, pts) {
+function addSegmentedTrackToGroup(group, pts, onMapClickPoint = null) {
   const segs = buildAntiFoldSegments(pts);
   segs.forEach((latlngs) => {
     L.polyline(latlngs, { color: '#0284c7', weight: 6, opacity: 0.45 }).addTo(group);
-    L.polyline(latlngs, { color: '#f59e0b', weight: 3.5, opacity: 0.96 }).addTo(group);
+    const line = L.polyline(latlngs, { color: '#f59e0b', weight: 3.5, opacity: 0.96 }).addTo(group);
+    if (onMapClickPoint) {
+      line.on('click', (e) => {
+        let bestPt = null, bestD = 1e12;
+        (pts || []).forEach((p) => {
+          const d = (p.lat - e.latlng.lat) ** 2 + (p.lon - e.latlng.lng) ** 2;
+          if (d < bestD) { bestD = d; bestPt = p; }
+        });
+        if (bestPt) onMapClickPoint(bestPt);
+      });
+    }
   });
   if (segs.length > 0) {
     const firstPt = segs[0][0];
@@ -389,13 +471,19 @@ async function selectActivity(labelId, clickedEl = null) {
     // Render GPS Track on Leaflet without spiderweb fold-backs
     initLeafletIfNeeded();
     const pts = det.track_points || [];
+    state.actTrackPts = pts;
     if (state.leafletMap) {
       if (state.trackLayer) {
         state.leafletMap.removeLayer(state.trackLayer);
         state.trackLayer = null;
       }
+      if (state.hoverMarkers.act) {
+        state.leafletMap.removeLayer(state.hoverMarkers.act.halo);
+        state.leafletMap.removeLayer(state.hoverMarkers.act.dot);
+        state.hoverMarkers.act = null;
+      }
       const group = L.featureGroup();
-      addSegmentedTrackToGroup(group, pts);
+      addSegmentedTrackToGroup(group, pts, (pt) => syncPointToMap('act', state.leafletMap, pt, true));
       if (group.getLayers().length > 0) {
         group.addTo(state.leafletMap);
         state.trackLayer = group;
@@ -406,12 +494,26 @@ async function selectActivity(labelId, clickedEl = null) {
       }
     }
 
-    // Render Elevation + Heart Rate Profile
+    // Render Elevation + Heart Rate Profile with Map Coordinate Sync
     const elevDom = document.getElementById('elev-chart');
     if (window.echarts && elevDom) {
       if (!state.elevChart) state.elevChart = echarts.init(elevDom);
+      bindChartMapInteraction(state.elevChart, 'act', () => state.leafletMap, () => state.actTrackPts);
       state.elevChart.setOption({
-        tooltip: { trigger: 'axis' },
+        tooltip: {
+          trigger: 'axis',
+          formatter: (params) => {
+            const idx = params[0] ? params[0].dataIndex : 0;
+            const pt = pts[idx] || {};
+            return `<div style="font-size:12px; line-height:1.6;">
+              <strong>📏 里程 ${pt.d_km ?? '--'} km</strong><br/>
+              ⛰️ 海拔：<strong>${pt.ele ?? '--'} m</strong> · 坡度：${pt.slope ?? 0}%<br/>
+              ${pt.hr ? `❤️ 心率：${pt.hr} bpm<br/>` : ''}
+              📍 经纬：${pt.lat ? `${pt.lat.toFixed(5)}°N, ${pt.lon.toFixed(5)}°E` : '--'}<br/>
+              <span style="color:#38bdf8; font-size:11px;">👆 点击曲线可在地图居中锁定该点</span>
+            </div>`;
+          },
+        },
         legend: { data: ['海拔(m)', '心率(bpm)', '坡度(%)'], textStyle: { color: '#94a3b8', fontSize: 11 } },
         grid: { left: 46, right: 44, top: 32, bottom: 26 },
         xAxis: {
@@ -550,11 +652,16 @@ window.openTrailPreview = async function (trailId) {
       if (state.tpMap) {
         state.tpMap.invalidateSize();
         if (state.tpLayer) state.tpMap.removeLayer(state.tpLayer);
+        if (state.hoverMarkers.tp) {
+          state.tpMap.removeLayer(state.hoverMarkers.tp.halo);
+          state.tpMap.removeLayer(state.hoverMarkers.tp.dot);
+          state.hoverMarkers.tp = null;
+        }
         const group = L.featureGroup();
-        addSegmentedTrackToGroup(group, t.track_points || []);
+        addSegmentedTrackToGroup(group, t.track_points || [], (pt) => syncPointToMap('tp', state.tpMap, pt, true));
         (t.waypoints || []).forEach((w) => {
           L.circleMarker([w.lat, w.lon], { radius: 5, color: '#0f172a', fillColor: '#fde047', fillOpacity: 0.95 })
-            .bindPopup(`<strong>${w.name}</strong><br/>海拔 ${Math.round(w.ele || 0)}m`)
+            .bindPopup(`<strong>${w.name}</strong><br/>海拔 ${Math.round(w.ele || 0)}m<br/>坐标 ${Number(w.lat).toFixed(5)}°, ${Number(w.lon).toFixed(5)}°`)
             .addTo(group);
         });
         group.addTo(state.tpMap);
@@ -566,14 +673,30 @@ window.openTrailPreview = async function (trailId) {
         }
       }
 
-      // Render Real DEM Elevation Profile
+      // Render Real DEM Elevation Profile with Bi-directional Map Coordinate Sync
       const chartDom = document.getElementById('tp-elev-chart');
       if (window.echarts && chartDom) {
         if (!state.tpElevChart) state.tpElevChart = echarts.init(chartDom);
         state.tpElevChart.resize();
+        bindChartMapInteraction(state.tpElevChart, 'tp', () => state.tpMap, () => (state.previewTrail && state.previewTrail.track_points) || []);
         const pts = t.track_points || [];
+        if (pts.length) {
+          document.getElementById('tp-coord-text').innerHTML = `👆 在右上方海拔曲线滑动或点击任意位置，左侧地图将实时闪烁并定位经纬度（起点：<code>${pts[0].lat.toFixed(5)}°N, ${pts[0].lon.toFixed(5)}°E</code>）`;
+        }
         state.tpElevChart.setOption({
-          tooltip: { trigger: 'axis' },
+          tooltip: {
+            trigger: 'axis',
+            formatter: (params) => {
+              const idx = params[0] ? params[0].dataIndex : 0;
+              const pt = pts[idx] || {};
+              return `<div style="font-size:12px; line-height:1.6;">
+                <strong>📏 里程 ${pt.d_km ?? '--'} km</strong><br/>
+                ⛰️ 海拔：<strong>${pt.ele ?? '--'} m</strong> · 坡度：${pt.slope ?? 0}%<br/>
+                📍 坐标：<strong>${pt.lat ? `${pt.lat.toFixed(5)}°N, ${pt.lon.toFixed(5)}°E` : '--'}</strong><br/>
+                <span style="color:#fcd34d; font-size:11px;">👆 点击此处在左侧地图聚焦定位</span>
+              </div>`;
+            },
+          },
           grid: { left: 46, right: 18, top: 24, bottom: 26 },
           xAxis: { type: 'category', data: pts.map((p) => `${p.d_km}km`), axisLabel: { color: '#94a3b8', fontSize: 10 } },
           yAxis: { type: 'value', name: '海拔(m)', scale: true, axisLabel: { color: '#fcd34d' }, splitLine: { lineStyle: { color: 'rgba(148,163,184,0.12)' } } },
@@ -1162,12 +1285,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Google bind / unbind & ICS copy
   document.getElementById('btn-copy-ics').addEventListener('click', () => copyInput('ics-feed-input'));
   document.getElementById('btn-bind-google').addEventListener('click', async () => {
+    if (state.user && !state.user.google_oauth_configured) {
+      if (state.plans && state.plans.length) {
+        openScheduleModal(state.plans[0].plan_id);
+      } else {
+        showToast('请先在「全球路线与规划」生成一份行程，即可直接一键添加至 Google 日历或使用右侧 .ics 订阅！');
+        switchTab('planner');
+      }
+      return;
+    }
     try {
       const res = await api('/api/google/login_url');
       window.location.href = res.url;
     } catch (err) {
       showToast(err.message);
-      switchTab('settings');
     }
   });
   document.getElementById('btn-unbind-google').addEventListener('click', async () => {
