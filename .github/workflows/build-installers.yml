@@ -41,20 +41,31 @@ jobs:
         run: |
           npm run prepare:www
           npx cap add android
+          npx cap sync android
           python scripts/patch_android_icons.py
 
-      - name: Generate Release Keystore & Build Signed APK
+      - name: Build, Zipalign & Sign Release APK
         run: |
           keytool -genkeypair -v \
-            -keystore android/app/summitpulse-release.keystore \
+            -keystore summitpulse-release.keystore \
             -alias summitpulse \
             -keyalg RSA -keysize 2048 -validity 10000 \
             -storepass summitpulse123 -keypass summitpulse123 \
             -dname "CN=SummitPulse, OU=Outdoor, O=SummitPulse, L=Shanghai, S=SH, C=CN"
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk ../SummitPulse-Android.apk
+          ./gradlew assembleRelease --no-daemon
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          "$BUILD_TOOLS_DIR/zipalign" -v -p 4 "$UNSIGNED_APK" app-release-aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks ../summitpulse-release.keystore \
+            --ks-key-alias summitpulse \
+            --ks-pass pass:summitpulse123 \
+            --key-pass pass:summitpulse123 \
+            --out ../SummitPulse-Android.apk \
+            app-release-aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose ../SummitPulse-Android.apk
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
