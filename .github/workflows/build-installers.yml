@@ -130,8 +130,8 @@ jobs:
       - name: Create or Update Latest Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: "SummitPulse 雪峰脉搏 v1.0.0 (Android APK + Windows 电脑版)"
+          tag_name: v1.0.1
+          name: "SummitPulse 雪峰脉搏 v1.0.1 (Android APK + Windows 电脑版)"
           body: |
             ### 🏔️ SummitPulse · 雪峰脉搏跨端安装包下载
             - **📱 安卓手机端 (`SummitPulse-Android.apk`)**：下载后直接在安卓手机点击安装（内置离线端侧核心，支持高驰账号直连拉取最新手表轨迹、导入本地 GPX、查看真实步道与 Windy 气象）。
