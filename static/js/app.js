@@ -297,8 +297,45 @@ async function loadActivities() {
   }
 }
 
+function buildAntiFoldSegments(pts) {
+  // Splits track points by explicit `seg` ID AND guards against any jump > 500m (~0.005 deg)
+  const valid = (pts || []).filter((p) => Math.abs(p.lat) > 0.01 && Math.abs(p.lon) > 0.01);
+  const segs = [];
+  let cur = [];
+  for (let i = 0; i < valid.length; i++) {
+    const p = valid[i];
+    if (cur.length > 0) {
+      const prev = valid[i - 1];
+      const segChanged = p.seg !== undefined && prev.seg !== undefined && p.seg !== prev.seg;
+      const dLat = (p.lat - prev.lat) * 111000;
+      const dLon = (p.lon - prev.lon) * 90000;
+      const distM = Math.hypot(dLat, dLon);
+      if (segChanged || distM > 650) {
+        if (cur.length >= 2) segs.push(cur);
+        cur = [];
+      }
+    }
+    cur.push([p.lat, p.lon]);
+  }
+  if (cur.length >= 2) segs.push(cur);
+  return segs;
+}
+
+function addSegmentedTrackToGroup(group, pts) {
+  const segs = buildAntiFoldSegments(pts);
+  segs.forEach((latlngs) => {
+    L.polyline(latlngs, { color: '#0284c7', weight: 6, opacity: 0.45 }).addTo(group);
+    L.polyline(latlngs, { color: '#f59e0b', weight: 3.5, opacity: 0.96 }).addTo(group);
+  });
+  if (segs.length > 0) {
+    const firstPt = segs[0][0];
+    const lastSeg = segs[segs.length - 1];
+    const lastPt = lastSeg[lastSeg.length - 1];
+    L.circleMarker(firstPt, { radius: 6, color: '#fff', fillColor: '#10b981', fillOpacity: 1 }).bindPopup('起点').addTo(group);
+    L.circleMarker(lastPt, { radius: 6, color: '#fff', fillColor: '#f43f5e', fillOpacity: 1 }).bindPopup('终点').addTo(group);
+  }
+}
 function initLeafletIfNeeded() {
-  if (state.leafletMap || !window.L) return;
   const mapDom = document.getElementById('act-map');
   state.leafletMap = L.map(mapDom, { zoomControl: true }).setView([30.9, 103.1], 11);
 
@@ -349,21 +386,17 @@ async function selectActivity(labelId, clickedEl = null) {
       <div class="kpi-card"><div class="kpi-label">陡坡下降速率</div><div class="kpi-val">${sm.steep_descent_rate_m_per_hr || '--'}<span class="kpi-unit">m/h</span></div></div>
     `;
 
-    // Render GPS Track on Leaflet
+    // Render GPS Track on Leaflet without spiderweb fold-backs
     initLeafletIfNeeded();
     const pts = det.track_points || [];
-    const gpsPts = pts.filter((p) => Math.abs(p.lat) > 0.1 && Math.abs(p.lon) > 0.1).map((p) => [p.lat, p.lon]);
     if (state.leafletMap) {
       if (state.trackLayer) {
         state.leafletMap.removeLayer(state.trackLayer);
         state.trackLayer = null;
       }
-      if (gpsPts.length >= 2) {
-        const group = L.featureGroup();
-        L.polyline(gpsPts, { color: '#0284c7', weight: 6, opacity: 0.45 }).addTo(group);
-        L.polyline(gpsPts, { color: '#f59e0b', weight: 3.5, opacity: 0.95 }).addTo(group);
-        L.circleMarker(gpsPts[0], { radius: 6, color: '#fff', fillColor: '#10b981', fillOpacity: 1 }).bindPopup('起点').addTo(group);
-        L.circleMarker(gpsPts[gpsPts.length - 1], { radius: 6, color: '#fff', fillColor: '#f43f5e', fillOpacity: 1 }).bindPopup('终点').addTo(group);
+      const group = L.featureGroup();
+      addSegmentedTrackToGroup(group, pts);
+      if (group.getLayers().length > 0) {
         group.addTo(state.leafletMap);
         state.trackLayer = group;
         setTimeout(() => {
@@ -463,13 +496,14 @@ async function loadTrails() {
           </div>
         ` : `<div style="margin-top:8px; font-size:0.76rem; color:#34d399;">✨ 最佳季节：${t.best_months || '四季'} · 含真实步道轨迹 (${(t.track_points || []).length}点)</div>`}
       </div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-        <button class="btn btn-secondary btn-sm" onclick="openTrailPreview('${t.trail_id}')">
+      <div style="display:flex; gap:6px;">
+        <button class="btn btn-secondary btn-sm" style="flex:1;" onclick="openTrailPreview('${t.trail_id}')">
           🗺️ 真实轨迹·Windy
         </button>
-        <button class="btn btn-primary btn-sm" onclick="openPlanModalForTrail('${t.trail_id}')">
+        <button class="btn btn-primary btn-sm" style="flex:1;" onclick="openPlanModalForTrail('${t.trail_id}')">
           ⚡ 定制行程
         </button>
+        ${(t.is_custom || /^(osm|gpx|custom)-/.test(t.trail_id)) ? `<button class="btn btn-secondary btn-sm" title="删除此导入路线" onclick="deleteCustomTrail('${t.trail_id}')">🗑️</button>` : ''}
       </div>
     </div>
   `).join('');
@@ -517,14 +551,7 @@ window.openTrailPreview = async function (trailId) {
         state.tpMap.invalidateSize();
         if (state.tpLayer) state.tpMap.removeLayer(state.tpLayer);
         const group = L.featureGroup();
-        const pts = (t.track_points || []).filter((p) => Math.abs(p.lat) > 0.01);
-        if (pts.length >= 2) {
-          const latlngs = pts.map((p) => [p.lat, p.lon]);
-          L.polyline(latlngs, { color: '#38bdf8', weight: 6, opacity: 0.45 }).addTo(group);
-          L.polyline(latlngs, { color: '#f59e0b', weight: 3.5, opacity: 0.96 }).addTo(group);
-          L.circleMarker(latlngs[0], { radius: 6, color: '#fff', fillColor: '#10b981', fillOpacity: 1 }).bindPopup('起点').addTo(group);
-          L.circleMarker(latlngs[latlngs.length - 1], { radius: 6, color: '#fff', fillColor: '#f43f5e', fillOpacity: 1 }).bindPopup('终点').addTo(group);
-        }
+        addSegmentedTrackToGroup(group, t.track_points || []);
         (t.waypoints || []).forEach((w) => {
           L.circleMarker([w.lat, w.lon], { radius: 5, color: '#0f172a', fillColor: '#fde047', fillOpacity: 0.95 })
             .bindPopup(`<strong>${w.name}</strong><br/>海拔 ${Math.round(w.ele || 0)}m`)
@@ -1006,11 +1033,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       ]);
 
       if (osmRes.items && osmRes.items.length) {
-        osmBox.innerHTML = `<div style="font-size:0.78rem; color:#34d399; font-weight:600;">🥾 公开标定真实徒步路线（一键拉取完整真实轨迹与高程）：</div>` +
+        osmBox.innerHTML = `<div style="font-size:0.78rem; color:#34d399; font-weight:600;">🥾 检索到周边 ${osmRes.items.length} 条真实徒步路线与山野古道（一键拓扑拼接导入）：</div>` +
           osmRes.items.map((r) => `
-            <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:8px; font-size:0.84rem;">
-              <span>🏔️ <strong>${r.name}</strong> ${r.ref ? `[${r.ref}]` : ''} <small style="color:var(--text-muted)">OSM #${r.osm_relation_id}</small></span>
-              <button type="button" class="btn btn-primary btn-sm" onclick="importWaymarkedTrail(${r.osm_relation_id})">导入真实轨迹</button>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 12px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:8px; font-size:0.83rem;">
+              <span>🏔️ <strong>${r.name}</strong> <span style="color:var(--accent-glacier); font-size:0.75rem;">[${r.group || 'OSM步道'}]</span> ${r.ref ? `<small style="color:var(--text-muted)">${r.ref}</small>` : ''}</span>
+              <button type="button" class="btn btn-primary btn-sm" style="flex-shrink:0;" onclick='importWaymarkedTrail(${JSON.stringify(r).replace(/'/g, "&#39;")})'>导入轨迹</button>
             </div>
           `).join('');
       } else {
@@ -1034,21 +1061,37 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  window.importWaymarkedTrail = async function (relId) {
-    showToast('⏳ 正在拉取该公开步道的真实 GPS 坐标序列与高程剖面...');
+  window.importWaymarkedTrail = async function (itemOrId) {
+    showToast('⏳ 正在拉取真实步道几何并执行首尾拓扑拼接与卫星高程对齐...');
     try {
+      const reqBody = typeof itemOrId === 'object'
+        ? {
+            source_type: itemOrId.source_type || 'waymarked_relation',
+            osm_relation_id: itemOrId.osm_relation_id || 0,
+            trail_name: itemOrId.trail_name || itemOrId.name || '',
+            bbox: itemOrId.bbox || [],
+            country: itemOrId.country_hint || '中国',
+          }
+        : { osm_relation_id: Number(itemOrId), country: '全球公开步道' };
       const tr = await api('/api/trails/waymarked_import', {
         method: 'POST',
-        body: JSON.stringify({ osm_relation_id: relId, country: '全球公开步道' }),
+        body: JSON.stringify(reqBody),
       });
       closeModal('global-search-modal');
       state.selectedCountry = 'all';
+      document.getElementById('trail-search-input').value = '';
       await loadTrails();
       showToast(`✅ 已导入真实路线「${tr.name}」（${tr.distance_km}km / +${tr.total_ascent_m}m）`);
       openTrailPreview(tr.trail_id);
     } catch (err) {
       showToast(err.message);
     }
+  };
+
+  window.deleteCustomTrail = async function (trailId) {
+    await api(`/api/trails/${trailId}`, { method: 'DELETE' });
+    showToast('已删除该导入路线');
+    loadTrails();
   };
 
   window.pickGlobalPlace = function (p) {

@@ -41,6 +41,7 @@ from .database import ensure_ics_token, get_db, init_db
 from .planner import evaluate_trail_for_user, generate_trip_plan, load_all_trails
 from .gpx_trails import (
     export_trail_to_gpx,
+    fetch_overpass_named_trail_track,
     fetch_waymarked_relation_track,
     parse_gpx_content,
     search_waymarked_real_trails,
@@ -134,9 +135,12 @@ class WizardSettingsRequest(BaseModel):
 
 
 class WaymarkedImportRequest(BaseModel):
-    osm_relation_id: int
-    country: str = "全球公开步道"
-    best_months: str = "5-10月"
+    source_type: str = "waymarked_relation"
+    osm_relation_id: int = 0
+    trail_name: str = ""
+    bbox: List[float] = []
+    country: str = "中国"
+    best_months: str = "四季皆宜 / 春秋最佳"
 
 
 # ---------- Helper ----------
@@ -557,14 +561,21 @@ async def api_export_trail_gpx(trail_id: str, user: Dict[str, Any] = Depends(get
 
 @app.get("/api/trails/waymarked_search")
 async def api_waymarked_search(q: str = Query(..., min_length=1)):
-    items = await search_waymarked_real_trails(q, limit=8)
+    items = await search_waymarked_real_trails(q, limit=25)
     return {"items": items}
 
 
 @app.post("/api/trails/waymarked_import")
 async def api_waymarked_import(body: WaymarkedImportRequest, user: Dict[str, Any] = Depends(get_current_user)):
     try:
-        real_route = await fetch_waymarked_relation_track(body.osm_relation_id)
+        if body.source_type == "overpass_named_trail" and body.trail_name and len(body.bbox) == 4:
+            real_route = await fetch_overpass_named_trail_track(body.trail_name, body.bbox)
+            trail_id = f"osmway-{uuid.uuid5(uuid.NAMESPACE_DNS, body.trail_name).hex[:8]}"
+            region_tag = "OSM实测山径"
+        else:
+            real_route = await fetch_waymarked_relation_track(body.osm_relation_id)
+            trail_id = f"osm-{body.osm_relation_id}"
+            region_tag = f"OSM #{body.osm_relation_id}"
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -575,12 +586,12 @@ async def api_waymarked_import(body: WaymarkedImportRequest, user: Dict[str, Any
         real_route["total_ascent_m"],
         cap,
     )
-    trail_id = f"osm-{body.osm_relation_id}"
     trail_obj = {
         "trail_id": trail_id,
+        "is_custom": True,
         "name": real_route["name"],
-        "country": body.country.strip() or "全球公开步道",
-        "region": f"OSM #{body.osm_relation_id}",
+        "country": body.country.strip() or "中国",
+        "region": region_tag,
         "lat": real_route["lat"],
         "lon": real_route["lon"],
         "days": rec_days,
@@ -605,6 +616,13 @@ async def api_waymarked_import(body: WaymarkedImportRequest, user: Dict[str, Any
     ev = evaluate_trail_for_user(trail_obj, cap)
     ev["windy_embed_url"] = build_windy_embed_url(trail_obj["lat"], trail_obj["lon"])
     return ev
+
+
+@app.delete("/api/trails/{trail_id}")
+async def api_delete_custom_trail(trail_id: str, user: Dict[str, Any] = Depends(get_current_user)):
+    with get_db() as conn:
+        conn.execute("DELETE FROM custom_trails WHERE trail_id = ?", (trail_id,))
+    return {"ok": True}
 
 
 @app.post("/api/gpx/import")

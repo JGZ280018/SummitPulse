@@ -369,31 +369,54 @@
       if (pathname === '/api/gpx/import' && method === 'POST') {
         const xmlText = body.xml_text || '';
         const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
-        const trkpts = Array.from(doc.querySelectorAll('trkpt, rtept'));
-        if (trkpts.length < 2) throw new Error('GPX 文件未包含有效轨迹点');
-        let cumM = 0, asc = 0, maxE = 0;
+        const trkSegEls = Array.from(doc.querySelectorAll('trkseg'));
+        let rawSegs = [];
+        if (trkSegEls.length) {
+          trkSegEls.forEach((segEl) => {
+            const s = Array.from(segEl.querySelectorAll('trkpt')).map((el) => ({
+              lat: parseFloat(el.getAttribute('lat')),
+              lon: parseFloat(el.getAttribute('lon')),
+              ele: el.querySelector('ele') ? parseFloat(el.querySelector('ele').textContent) : 1200,
+            })).filter((p) => !isNaN(p.lat) && !isNaN(p.lon));
+            if (s.length >= 2) rawSegs.push(s);
+          });
+        } else {
+          const rte = Array.from(doc.querySelectorAll('rtept, trkpt')).map((el) => ({
+            lat: parseFloat(el.getAttribute('lat')),
+            lon: parseFloat(el.getAttribute('lon')),
+            ele: el.querySelector('ele') ? parseFloat(el.querySelector('ele').textContent) : 1200,
+          })).filter((p) => !isNaN(p.lat) && !isNaN(p.lon));
+          if (rte.length >= 2) rawSegs.push(rte);
+        }
+        if (!rawSegs.length) throw new Error('GPX 文件未包含有效轨迹点');
+        let cumM = 0, asc = 0, maxE = 0, segId = 0;
         const pts = [];
-        trkpts.forEach((el, idx) => {
-          const lat = parseFloat(el.getAttribute('lat'));
-          const lon = parseFloat(el.getAttribute('lon'));
-          const eleEl = el.querySelector('ele');
-          const ele = eleEl ? parseFloat(eleEl.textContent) : 1200;
-          if (idx > 0) {
-            const prev = pts[pts.length - 1];
-            cumM += haversineM(prev.lat, prev.lon, lat, lon);
-            if (ele > prev.ele + 1.5) asc += (ele - prev.ele);
-          }
-          if (ele > maxE) maxE = ele;
-          pts.push({ d_km: Number((cumM / 1000).toFixed(2)), lat, lon, ele: Number(ele.toFixed(1)), slope: 0 });
+        rawSegs.forEach((s) => {
+          s.forEach((p, idx) => {
+            if (idx > 0) {
+              const prev = s[idx - 1];
+              const d = haversineM(prev.lat, prev.lon, p.lat, p.lon);
+              if (d > 500) {
+                segId += 1;
+              } else {
+                cumM += d;
+                if (p.ele > prev.ele + 1.5) asc += (p.ele - prev.ele);
+              }
+            }
+            if (p.ele > maxE) maxE = p.ele;
+            pts.push({ d_km: Number((cumM / 1000).toFixed(2)), lat: p.lat, lon: p.lon, ele: Number(p.ele.toFixed(1)), slope: 0, seg: segId });
+          });
+          segId += 1;
         });
-        const step = Math.max(1, Math.floor(pts.length / 260));
-        const sampled = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+        const step = Math.max(1, Math.floor(pts.length / 320));
+        const sampled = pts.filter((p, i) => i === 0 || i === pts.length - 1 || pts[i - 1].seg !== p.seg || (pts[i + 1] && pts[i + 1].seg !== p.seg) || i % step === 0);
         const nameEl = doc.querySelector('trk > name, metadata > name, name');
         const tName = (nameEl && nameEl.textContent.trim()) || body.filename || '本地导入 GPX 轨迹';
         const distKm = Number((cumM / 1000).toFixed(2));
         const recDays = Math.max(1, Math.ceil(distKm / 15));
         const trailObj = {
           trail_id: 'gpx-' + Date.now(),
+          is_custom: true,
           name: tName,
           country: '本地GPX导入',
           region: `实测GPX (${sampled.length}点)`,
@@ -415,6 +438,13 @@
         const customs = getStore(`sp_sa_custom_trails_${uid}`, []);
         setStore(`sp_sa_custom_trails_${uid}`, [trailObj, ...customs]);
         return trailObj;
+      }
+
+      if (pathname.startsWith('/api/trails/') && method === 'DELETE') {
+        const tid = pathname.split('/').pop();
+        const customs = getStore(`sp_sa_custom_trails_${uid}`, []).filter((t) => t.trail_id !== tid);
+        setStore(`sp_sa_custom_trails_${uid}`, customs);
+        return { ok: true };
       }
 
       if (pathname === '/api/plans') {

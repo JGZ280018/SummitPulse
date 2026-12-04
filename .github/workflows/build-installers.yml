@@ -130,12 +130,14 @@ jobs:
       - name: Create or Update Latest Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
-          name: "SummitPulse 雪峰脉搏 v1.0.1 (Android APK + Windows 电脑版)"
+          tag_name: v1.1.0
+          name: "SummitPulse 雪峰脉搏 v1.1.0 (修复轨迹翻折 + 65条全球/江浙沪经典步道库)"
           body: |
-            ### 🏔️ SummitPulse · 雪峰脉搏跨端安装包下载
-            - **📱 安卓手机端 (`SummitPulse-Android.apk`)**：下载后直接在安卓手机点击安装（内置离线端侧核心，支持高驰账号直连拉取最新手表轨迹、导入本地 GPX、查看真实步道与 Windy 气象）。
-            - **💻 Windows 电脑端 (`SummitPulse-Windows.exe`)**：下载后双击直接运行独立桌面窗口（内置完整本地服务、SQLite 存储与后台日历天气定时推送）。
+            ### 🏔️ SummitPulse · 雪峰脉搏 v1.1.0 更新日志与下载
+            - **🛠️ 修复多段轨迹来回翻折与飞线 Bug**：新增首尾双向拓扑拼接算法与多分段独立绘制引擎，彻底消除跨湖/跨山直线飞线与虚高里程（如西湖标毅线精准还原为 26km/+2058m）。
+            - **🗺️ 扩充至 65 条国内外真实步道库 + 按城市范围智能搜山**：新增杭州全系 10 条（西湖标毅、十里琅珰九溪、爱心线、午潮山、径山古道、浙西三尖、天目七尖、吴越古道等）、江浙沪皖、京津冀、大湾区、川西云贵西北及海外名径；支持搜任意城市名自动检索周边 50km 公开穿越线与实测山野古道。
+            - **📱 安卓手机端 (`SummitPulse-Android.apk`)**：正式签名版，下载直接安装。
+            - **💻 Windows 电脑端 (`SummitPulse-Windows.exe`)**：单文件免安装桌面版，双击即用。
           files: |
             SummitPulse-Android.apk
             SummitPulse-Windows.exe
