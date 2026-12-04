@@ -1,0 +1,17 @@
+{
+  "name": "summitpulse-coros-app",
+  "version": "1.0.0",
+  "description": "SummitPulse COROS Hiking Analytics & Global Trail Planner (Android APK + Web)",
+  "private": true,
+  "scripts": {
+    "prepare:www": "node scripts/prepare_www.js",
+    "cap:android": "npm run prepare:www && npx cap add android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2"
+  }
+}

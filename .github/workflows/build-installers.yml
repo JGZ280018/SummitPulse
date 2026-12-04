@@ -1,0 +1,131 @@
+name: Build Android APK & Windows EXE Release
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Build Signed Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Setup Python for Icon Generation
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install Capacitor & Pillow
+        run: |
+          npm install
+          pip install pillow
+
+      - name: Prepare Web Bundle & Initialize Android Project
+        run: |
+          npm run prepare:www
+          npx cap add android
+          python scripts/patch_android_icons.py
+
+      - name: Generate Release Keystore & Build Signed APK
+        run: |
+          keytool -genkeypair -v \
+            -keystore android/app/summitpulse-release.keystore \
+            -alias summitpulse \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass summitpulse123 -keypass summitpulse123 \
+            -dname "CN=SummitPulse, OU=Outdoor, O=SummitPulse, L=Shanghai, S=SH, C=CN"
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../SummitPulse-Android.apk
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SummitPulse-Android-APK
+          path: SummitPulse-Android.apk
+
+  build-windows-exe:
+    name: Build Windows Desktop Installer (EXE)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install Python Dependencies & PyInstaller
+        run: |
+          pip install -r requirements.txt pyinstaller
+
+      - name: Package SummitPulse-Windows.exe
+        run: |
+          pyinstaller --noconfirm --onefile --noconsole `
+            --name "SummitPulse-Windows" `
+            --icon "static/icons/app_icon.ico" `
+            --add-data "static;static" `
+            --add-data "data/global_trails.json;data" `
+            --hidden-import "uvicorn.logging" `
+            --hidden-import "uvicorn.loops" `
+            --hidden-import "uvicorn.loops.auto" `
+            --hidden-import "uvicorn.protocols" `
+            --hidden-import "uvicorn.protocols.http" `
+            --hidden-import "uvicorn.protocols.http.auto" `
+            --hidden-import "uvicorn.lifespan" `
+            --hidden-import "uvicorn.lifespan.on" `
+            desktop_launcher.py
+
+      - name: Upload Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SummitPulse-Windows-EXE
+          path: dist/SummitPulse-Windows.exe
+
+  publish-github-release:
+    name: Publish APK & EXE to GitHub Releases
+    needs: [build-android-apk, build-windows-exe]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: SummitPulse-Android-APK
+
+      - name: Download Windows EXE
+        uses: actions/download-artifact@v4
+        with:
+          name: SummitPulse-Windows-EXE
+
+      - name: Create or Update Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "SummitPulse 雪峰脉搏 v1.0.0 (Android APK + Windows 电脑版)"
+          body: |
+            ### 🏔️ SummitPulse · 雪峰脉搏跨端安装包下载
+            - **📱 安卓手机端 (`SummitPulse-Android.apk`)**：下载后直接在安卓手机点击安装（内置离线端侧核心，支持高驰账号直连拉取最新手表轨迹、导入本地 GPX、查看真实步道与 Windy 气象）。
+            - **💻 Windows 电脑端 (`SummitPulse-Windows.exe`)**：下载后双击直接运行独立桌面窗口（内置完整本地服务、SQLite 存储与后台日历天气定时推送）。
+          files: |
+            SummitPulse-Android.apk
+            SummitPulse-Windows.exe
+          prerelease: false

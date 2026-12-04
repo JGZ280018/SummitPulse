@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>SummitPulse · 雪峰脉搏 — 高驰徒步分析与全球规划</title>
+  <meta name="theme-color" content="#08101d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="雪峰脉搏" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/static/icons/favicon.png" />
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/static/vendor/leaflet.css" />
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- ==================== 1. 登录与游客体验入口 ==================== -->
+  <section id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <div class="brand-hero">
+        <img src="/static/icons/icon-192.png" alt="雪峰脉搏图标" class="brand-icon-lg" />
+        <div>
+          <h1>SummitPulse 雪峰脉搏</h1>
+          <p>高驰手表徒步能力分析 · 全球路线定制 · 日历天气同步</p>
+        </div>
+      </div>
+
+      <form id="coros-login-form">
+        <div class="form-group">
+          <label>高驰（COROS）账号（手机号或邮箱）</label>
+          <input id="login-account" type="text" class="input-control" placeholder="请输入高驰手机号 / 邮箱" required autocomplete="username" />
+        </div>
+        <div class="form-group">
+          <label>高驰登录密码</label>
+          <input id="login-password" type="password" class="input-control" placeholder="请输入高驰密码（仅加密握手，不明文存储）" required autocomplete="current-password" />
+        </div>
+        <div class="form-group">
+          <label>服务器区域</label>
+          <select id="login-region" class="input-control">
+            <option value="auto">自动识别（兼容国内 t.coros.com 与海外服）</option>
+            <option value="cn">中国大陆服 (teamcnapi.coros.com)</option>
+            <option value="global">国际服 (teamapi.coros.com)</option>
+            <option value="eu">欧洲服 (teameuapi.coros.com)</option>
+          </select>
+        </div>
+        <button id="btn-login-submit" type="submit" class="btn btn-primary btn-block">
+          <span>🏔️ 登录高驰并导入运动数据</span>
+        </button>
+      </form>
+
+      <div class="divider-text">或者免账号直接体验</div>
+
+      <div class="guest-box">
+        <div style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:8px;">
+          🏃 <strong>游客体验模式</strong>：无需高驰账号，选择参考体能档位即可浏览示例轨迹、筛选全球热门国家徒步路线、生成行程与导出日历：
+        </div>
+        <div class="tier-pills" id="guest-tier-selector">
+          <div class="tier-pill" data-tier="beginner">轻装休闲</div>
+          <div class="tier-pill active" data-tier="intermediate">进阶驴友</div>
+          <div class="tier-pill" data-tier="advanced">高山重装</div>
+        </div>
+        <button id="btn-guest-enter" type="button" class="btn btn-secondary btn-block">
+          <span>🧭 免登录进入游客模式</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 2. 主应用跨端工作台 ==================== -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- 电脑端左侧导航 -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img src="/static/icons/icon-192.png" alt="Logo" />
+        <div>
+          <div class="sidebar-brand-title">雪峰脉搏</div>
+          <div class="sidebar-brand-sub">SummitPulse Hub</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="dashboard">📊 能力总览</button>
+        <button class="nav-item" data-tab="activities">🥾 徒步轨迹</button>
+        <button class="nav-item" data-tab="planner">🌍 全球路线与规划</button>
+        <button class="nav-item" data-tab="calendar">📅 日历与定时天气</button>
+        <button class="nav-item" data-tab="settings">⚙️ 多端连接与配置</button>
+      </nav>
+
+      <div class="sidebar-user">
+        <div id="sidebar-nickname" style="font-weight:600; margin-bottom:2px;">加载中...</div>
+        <div id="sidebar-account" style="color:var(--text-muted); font-size:0.76rem; margin-bottom:10px;"></div>
+        <div style="display:flex; gap:6px;">
+          <button id="btn-sync-coros" class="btn btn-secondary btn-sm" style="flex:1;">🔄 同步</button>
+          <button id="btn-logout" class="btn btn-secondary btn-sm">退出/切换</button>
+        </div>
+      </div>
+    </aside>
+
+    <div style="flex:1; display:flex; flex-direction:column; min-width:0;">
+      <!-- 手机端顶部状态栏 -->
+      <header class="mobile-topbar">
+        <div class="mobile-topbar-left">
+          <img src="/static/icons/icon-192.png" alt="Logo" />
+          <div>
+            <div style="font-weight:700; font-size:0.95rem;">雪峰脉搏</div>
+            <div id="mobile-user-tag" style="font-size:0.72rem; color:var(--text-secondary);"></div>
+          </div>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button id="btn-mobile-sync" class="btn btn-secondary btn-sm">🔄</button>
+          <button id="btn-mobile-logout" class="btn btn-secondary btn-sm">切换账号</button>
+        </div>
+      </header>
+
+      <main class="main-area">
+        <!-- 游客模式专属控制横幅 -->
+        <div id="guest-banner" class="guest-banner hidden">
+          <div style="font-size:0.85rem;">
+            🧭 <strong>当前为游客免登录模式</strong>（每个会话独立隔离）· 可随时切换模拟体能档位，或登录高驰账号导入真实手表数据：
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+            <select id="guest-live-tier" class="input-control" style="width:auto; padding:5px 10px; font-size:0.8rem;">
+              <option value="beginner">档位：轻装休闲行者</option>
+              <option value="intermediate" selected>档位：进阶山地驴友</option>
+              <option value="advanced">档位：高山重装玩家</option>
+            </select>
+            <button id="btn-open-sim-modal" class="btn btn-secondary btn-sm">🎚️ 自定义体能参数</button>
+            <button id="btn-guest-to-login" class="btn btn-gold btn-sm">🏔️ 登录高驰账号</button>
+          </div>
+        </div>
+
+        <!-- ========== TAB 1: 六维能力总览 ========== -->
+        <section id="tab-dashboard" class="tab-view">
+          <div class="page-header">
+            <div>
+              <h2>个人徒步能力值与生理画像</h2>
+              <p style="font-size:0.84rem; color:var(--text-secondary);">基于高驰历史徒步爬升、陡下坡负荷、高原海拔与跑步 VO2Max 自动测算</p>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="switchTab('planner')">🌍 按当前能力去挑路线 →</button>
+          </div>
+
+          <div class="hero-score-box">
+            <div class="score-ring" id="hero-score-ring" style="--pct: 80;">
+              <div class="score-ring-inner">
+                <span class="score-num" id="hero-score-val">--</span>
+                <span class="score-lbl">能力指数</span>
+              </div>
+            </div>
+            <div style="flex:1;">
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <h3 id="hero-tier-title" style="font-size:1.25rem; color:#fcd34d;">计算中...</h3>
+                <span id="hero-safe-badge" class="badge badge-matched">单日舒适上限 -- km</span>
+              </div>
+              <p id="hero-tier-desc" style="font-size:0.88rem; color:var(--text-secondary); margin-top:6px;"></p>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="dashboard-kpis"></div>
+
+          <div class="grid-2" style="margin-bottom:18px;">
+            <div class="card">
+              <h3 style="font-size:1rem; margin-bottom:8px;">六维徒步能力雷达</h3>
+              <div id="radar-chart" class="chart-box"></div>
+            </div>
+            <div class="card">
+              <h3 style="font-size:1rem; margin-bottom:12px;">分项能力指标与安全阈值</h3>
+              <div id="dimension-bars" class="dim-list"></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h3 style="font-size:1rem; margin-bottom:8px;">近期月度徒步里程 · 爬升与有氧跑量趋势</h3>
+              <div id="trend-chart" class="chart-box" style="height:260px;"></div>
+            </div>
+            <div class="card">
+              <h3 style="font-size:1rem; margin-bottom:12px;">护膝 · 高海拔与体能分配建议</h3>
+              <div id="insights-list" style="display:flex; flex-direction:column; gap:10px; font-size:0.87rem; color:var(--text-secondary);"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ========== TAB 2: 徒步记录与秒级轨迹地图 ========== -->
+        <section id="tab-activities" class="tab-view hidden">
+          <div class="page-header">
+            <div>
+              <h2>运动记录与户外等高线轨迹</h2>
+              <p style="font-size:0.84rem; color:var(--text-secondary);">点击任意徒步记录即可加载高驰秒级 GPS 轨迹、海拔陡坡曲线与膝盖冲击分析</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <button id="btn-refresh-watch-tracks" class="btn btn-gold btn-sm">🔄 立即刷新拉取手表最新轨迹</button>
+              <div class="filter-pills" style="margin-bottom:0;" id="act-cat-pills">
+                <button class="pill-btn active" data-cat="hike">🥾 徒步与登山</button>
+                <button class="pill-btn" data-cat="all">全部运动</button>
+                <button class="pill-btn" data-cat="run">🏃 跑步有氧</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="activities-layout">
+            <div class="act-list" id="activity-list"></div>
+            <div class="card" id="activity-detail-panel">
+              <div id="act-detail-header" style="margin-bottom:14px;">
+                <h3 style="font-size:1.12rem;">请选择左侧一条记录查看轨迹与剖面</h3>
+              </div>
+              <div id="act-map" class="map-container"></div>
+              <div id="act-stream-kpis" class="kpi-grid" style="grid-template-columns:repeat(4,1fr); margin-top:14px; margin-bottom:10px;"></div>
+              <div id="elev-chart" class="chart-box" style="height:240px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ========== TAB 3: 全球热门国家路线库 & 智能旅游规划 ========== -->
+        <section id="tab-planner" class="tab-view hidden">
+          <div class="page-header">
+            <div>
+              <h2>全球真实徒步轨迹库 & 智能行程定制</h2>
+              <p style="font-size:0.84rem; color:var(--text-secondary);">内置真实山野步道与卫星高程，支持导入本地两步路/六只脚 GPX、检索全球公开步道与联动 Windy 气象</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <input type="file" id="gpx-file-input" accept=".gpx,.xml" class="hidden" />
+              <button id="btn-import-gpx" class="btn btn-primary btn-sm">📂 导入本地 GPX 轨迹</button>
+              <button id="btn-open-global-search" class="btn btn-secondary btn-sm">🔍 检索全球真实公开步道 (OSM)</button>
+              <button id="btn-open-custom-plan" class="btn btn-gold btn-sm">✨ 自由定制行程</button>
+            </div>
+          </div>
+
+          <!-- 已生成的我的计划快捷栏 -->
+          <div id="my-plans-section" class="card" style="margin-bottom:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+              <h3 style="font-size:1.02rem;">📋 我生成的徒步旅行计划</h3>
+              <span id="my-plans-count" style="font-size:0.8rem; color:var(--text-secondary);"></span>
+            </div>
+            <div id="my-plans-container"></div>
+          </div>
+
+          <!-- 路线库国家筛选与关键词检索 -->
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
+            <input id="trail-search-input" type="text" class="input-control" style="max-width:300px; padding:8px 12px; font-size:0.86rem;" placeholder="搜索国家、山峰、雪山、古道、冰川..." />
+          </div>
+          <div class="filter-pills" id="country-pills"></div>
+          <div class="grid-3" id="trails-grid"></div>
+        </section>
+
+        <!-- ========== TAB 4: Google 日历关联 & Schedule 定时推送 ========== -->
+        <section id="tab-calendar" class="tab-view hidden">
+          <div class="page-header">
+            <div>
+              <h2>Google 日历关联与 Schedule 定时天气同步</h2>
+              <p style="font-size:0.84rem; color:var(--text-secondary);">支持登录 Google 账号直写更新日历、自定义定时推送策略，同时提供免配置动态日历订阅</p>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-bottom:20px;">
+            <div class="card">
+              <h3 style="font-size:1.02rem; margin-bottom:10px;">🔗 Google 账号登录绑定状态</h3>
+              <div id="google-status-box" style="font-size:0.88rem; color:var(--text-secondary); margin-bottom:14px;"></div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button id="btn-bind-google" class="btn btn-primary btn-sm">🔑 登录 Google 账号并关联日历</button>
+                <button id="btn-unbind-google" class="btn btn-secondary btn-sm hidden">解除绑定</button>
+                <button class="btn btn-secondary btn-sm" onclick="switchTab('settings')">⚙️ 配置向导</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3 style="font-size:1.02rem; margin-bottom:10px;">📲 免配置即刻可用：动态日历订阅源 (.ics)</h3>
+              <p style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:10px;">
+                即使暂未配置 Google Cloud 开发者凭证，你也可以复制下方专属动态订阅地址添加到手机日历或 Google 日历（「通过网址添加」），后台定时刷新天气时会自动同步！
+              </p>
+              <div style="display:flex; gap:8px;">
+                <input id="ics-feed-input" type="text" class="input-control" readonly style="font-size:0.8rem; padding:8px 10px;" />
+                <button id="btn-copy-ics" class="btn btn-secondary btn-sm">复制</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+              <h3 style="font-size:1.05rem;">⏰ 我的 Schedule 定时天气与行程推送任务</h3>
+              <button class="btn btn-secondary btn-sm" onclick="loadSchedules()">🔄 刷新状态</button>
+            </div>
+            <div id="schedules-list"></div>
+          </div>
+        </section>
+
+        <!-- ========== TAB 5: 多端连接与 3 步配置向导 ========== -->
+        <section id="tab-settings" class="tab-view hidden">
+          <div class="page-header">
+            <div>
+              <h2>跨端独立访问 & 可视化配置向导</h2>
+              <p style="font-size:0.84rem; color:var(--text-secondary);">手机添加到桌面图标指南、户外 4G/5G 公网访问，以及 Google OAuth / AI 大模型可选配置</p>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-bottom:20px;">
+            <div class="card">
+              <h3 style="font-size:1.02rem; margin-bottom:10px;">📱 手机与电脑跨端安装使用指南</h3>
+              <div style="display:flex; align-items:center; gap:14px; margin-bottom:12px;">
+                <img src="/static/icons/icon-192.png" alt="雪山图标" style="width:56px; height:56px; border-radius:14px;" />
+                <div style="font-size:0.84rem; color:var(--text-secondary);">
+                  <div><strong>局域网手机直连地址：</strong> <code id="lan-url-text" style="color:var(--accent-glacier);"></code></div>
+                  <div style="margin-top:4px;"><strong>户外 4G/5G 全球独立访问：</strong> 运行项目内 <code>scripts/start_public.ps1</code> 即可生成免费 HTTPS 公网地址，或通过 <code>Dockerfile</code> / <code>render.yaml</code> 一键部署上云。</div>
+                </div>
+              </div>
+              <div style="font-size:0.82rem; color:var(--text-secondary); background:rgba(8,16,29,0.55); padding:12px; border-radius:10px;">
+                <div><strong>把“雪山攀登图标”装到手机桌面：</strong></div>
+                <div>• <strong>iPhone (Safari)</strong>：打开网址 → 点击底部「分享」按钮 → 选择「添加到主屏幕」。</div>
+                <div>• <strong>Android / 电脑 Chrome / Edge</strong>：点击地址栏右侧或菜单中的「安装应用 / 添加到主屏幕」。</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3 style="font-size:1.02rem; margin-bottom:10px;">🛠️ 3 步激活多用户网页端 Google 登录与 AI 深度攻略</h3>
+              <form id="wizard-form">
+                <div class="form-group">
+                  <label>第 1 步：将此回调地址填入 Google Cloud OAuth 客户端「已获授权的重定向 URI」</label>
+                  <div style="display:flex; gap:6px;">
+                    <input id="wiz-redirect-uri" type="text" class="input-control" style="font-size:0.8rem;" readonly />
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="copyInput('wiz-redirect-uri')">复制</button>
+                  </div>
+                </div>
+                <div class="grid-2" style="gap:10px;">
+                  <div class="form-group">
+                    <label>Google OAuth Client ID</label>
+                    <input id="wiz-gclient-id" type="text" class="input-control" placeholder="xxx.apps.googleusercontent.com" />
+                  </div>
+                  <div class="form-group">
+                    <label>Google OAuth Client Secret</label>
+                    <input id="wiz-gclient-secret" type="password" class="input-control" placeholder="GOCSPX-..." />
+                  </div>
+                </div>
+                <div class="grid-2" style="gap:10px;">
+                  <div class="form-group">
+                    <label>可选：Gemini API Key（解锁深度吃住行攻略）</label>
+                    <input id="wiz-llm-key" type="password" class="input-control" placeholder="AIzaSy...（未填则使用内置智能规划引擎）" />
+                  </div>
+                  <div class="form-group">
+                    <label>可选：Windy Point Forecast API Key</label>
+                    <input id="wiz-windy-key" type="password" class="input-control" placeholder="默认已开启免 Key Windy 动态风场地图 + ECMWF 模型" />
+                  </div>
+                </div>
+                <div class="grid-2" style="gap:10px;">
+                  <div class="form-group">
+                    <label>公网固定域名（服务端部署云平台后可选填）</label>
+                    <input id="wiz-public-url" type="text" class="input-control" placeholder="https://your-app.onrender.com" />
+                  </div>
+                  <div class="form-group">
+                    <label>端云同步服务器地址（安卓 APK 连接云后台时填写）</label>
+                    <input id="wiz-cloud-client-url" type="text" class="input-control" placeholder="留空则使用端侧独立引擎 / 当前服务" />
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">💾 保存系统配置</button>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- 手机端底部 5-Tab 原生导航 -->
+      <nav class="bottom-tabbar">
+        <button class="tabbar-btn active" data-tab="dashboard"><span class="tab-ico">📊</span><span>能力</span></button>
+        <button class="tabbar-btn" data-tab="activities"><span class="tab-ico">🥾</span><span>轨迹</span></button>
+        <button class="tabbar-btn" data-tab="planner"><span class="tab-ico">🌍</span><span>规划</span></button>
+        <button class="tabbar-btn" data-tab="calendar"><span class="tab-ico">📅</span><span>日历</span></button>
+        <button class="tabbar-btn" data-tab="settings"><span class="tab-ico">⚙️</span><span>设置</span></button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗 1：生成定制旅游徒步计划 ==================== -->
+  <div id="plan-modal" class="modal-backdrop hidden">
+    <div class="modal-panel">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+        <h3 id="plan-modal-title" style="font-size:1.15rem;">✨ 生成专属徒步与旅游计划</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('plan-modal')">✕</button>
+      </div>
+      <form id="generate-plan-form">
+        <input type="hidden" id="pm-trail-id" />
+        <div class="grid-2" style="gap:12px;">
+          <div class="form-group">
+            <label>国家 / 地区</label>
+            <input id="pm-country" type="text" class="input-control" placeholder="如：中国 / 尼泊尔 / 瑞士 / 日本" />
+          </div>
+          <div class="form-group">
+            <label>徒步路线或旅游目的地名称</label>
+            <input id="pm-dest" type="text" class="input-control" placeholder="如：四姑娘山 / 雨崩 / 多洛米蒂" required />
+          </div>
+        </div>
+        <div class="grid-3" style="gap:12px;">
+          <div class="form-group">
+            <label>计划出发日期</label>
+            <input id="pm-start-date" type="date" class="input-control" required />
+          </div>
+          <div class="form-group">
+            <label>行程天数</label>
+            <input id="pm-days" type="number" min="1" max="20" value="3" class="input-control" required />
+          </div>
+          <div class="form-group">
+            <label>体能分配风格</label>
+            <select id="pm-style" class="input-control">
+              <option value="relaxed">轻松观景（预留充裕拍照休整）</option>
+              <option value="standard" selected>标准徒步（贴合个人舒适阈值）</option>
+              <option value="challenge">进阶挑战（探索个人能力上限）</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>旅行偏好补充（可选）</label>
+          <input id="pm-notes" type="text" class="input-control" placeholder="例如：想顺路泡温泉、拍雪山星空日出、膝盖下坡需温和..." />
+        </div>
+        <button id="btn-generate-plan" type="submit" class="btn btn-primary btn-block">⚡ 结合我的六维能力值与山区天气生成计划</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗 2：一键推送日历与自定义 Schedule 定时设置 ==================== -->
+  <div id="schedule-modal" class="modal-backdrop hidden">
+    <div class="modal-panel">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+        <h3 style="font-size:1.15rem;">📅 推送天气与行程至 Google 日历（Schedule 定时）</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('schedule-modal')">✕</button>
+      </div>
+      <form id="schedule-form">
+        <input type="hidden" id="sm-plan-id" />
+        <div class="form-group">
+          <label>推送与定时策略（支持默认推荐与自定义模式）</label>
+          <select id="sm-strategy" class="input-control">
+            <option value="immediate_and_daily_refresh" selected>【推荐】立即写入全部行程 + 每日定时自动刷新最新山区天气</option>
+            <option value="daily_push">按日程逐日定时推送（仅在头天晚上或当天早上推送对应日程+天气）</option>
+            <option value="scheduled_once">自定义未来某个时间点单次定时推送</option>
+          </select>
+        </div>
+
+        <div id="sm-cron-group" class="grid-2" style="gap:12px;">
+          <div class="form-group">
+            <label>每日定时同步小时 (0–23)</label>
+            <input id="sm-hour" type="number" min="0" max="23" value="7" class="input-control" />
+          </div>
+          <div class="form-group">
+            <label>每日定时同步分钟 (0–59)</label>
+            <input id="sm-minute" type="number" min="0" max="59" value="0" class="input-control" />
+          </div>
+        </div>
+
+        <div id="sm-once-group" class="form-group hidden">
+          <label>指定单次定时执行时间</label>
+          <input id="sm-run-at" type="datetime-local" class="input-control" />
+        </div>
+
+        <div class="grid-2" style="gap:12px;">
+          <div class="form-group">
+            <label>时区</label>
+            <select id="sm-tz" class="input-control">
+              <option value="Asia/Shanghai" selected>北京时间 (Asia/Shanghai)</option>
+              <option value="Asia/Tokyo">东京时间 (Asia/Tokyo)</option>
+              <option value="Asia/Kathmandu">尼泊尔时间 (Asia/Kathmandu)</option>
+              <option value="Europe/Zurich">欧洲中部 (Europe/Zurich)</option>
+              <option value="Pacific/Auckland">新西兰 (Pacific/Auckland)</option>
+              <option value="America/Lima">秘鲁/南美 (America/Lima)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>日历弹窗提前提醒（分钟）</label>
+            <input id="sm-reminder" type="number" min="5" max="1440" value="30" class="input-control" />
+          </div>
+        </div>
+
+        <div class="form-group" style="display:flex; gap:16px; flex-wrap:wrap; margin-top:4px; font-size:0.85rem;">
+          <label style="display:inline-flex; align-items:center; gap:6px;"><input type="checkbox" id="sm-inc-weather" checked /> 包含实时天气与预警</label>
+          <label style="display:inline-flex; align-items:center; gap:6px;"><input type="checkbox" id="sm-inc-pacing" checked /> 包含体能配速与护膝建议</label>
+          <label style="display:inline-flex; align-items:center; gap:6px;"><input type="checkbox" id="sm-inc-gear" checked /> 包含关键装备清单</label>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" style="margin-top:8px;">🚀 立即启用定时推送与天气同步</button>
+      </form>
+
+      <div id="sm-quick-links-area" style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border-subtle);">
+        <div style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:8px;">
+          💡 <strong>快捷通道</strong>：也可一键导出 <code>.ics</code> 日历文件，或直接点击下方按钮在已登录 Google 的浏览器中逐日添加到日历：
+        </div>
+        <div id="sm-quick-links" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗 3：在线搜索全球公开真实步道 (OSM / Waymarked) 与地点 ==================== -->
+  <div id="global-search-modal" class="modal-backdrop hidden">
+    <div class="modal-panel">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <h3 style="font-size:1.12rem;">🔍 检索全球真实公开步道 (OSM / Waymarked Trails)</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('global-search-modal')">✕</button>
+      </div>
+      <p style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:10px;">
+        支持直接检索全球官方标定徒步路线（如 <code>Tour du Mont Blanc</code>, <code>MacLehose</code>, <code>Kumano</code>, <code>Alta Via</code>, <code>GR20</code>）并拉取真实轨迹与高程，也可搜索全球任意山峰/地点创建路线：
+      </p>
+      <div style="display:flex; gap:8px; margin-bottom:12px;">
+        <input id="gs-query" type="text" class="input-control" placeholder="输入步道英文/中文名，如：Mont Blanc、MacLehose、富士山、Zermatt..." />
+        <button id="btn-gs-search" type="button" class="btn btn-primary btn-sm">检索真实步道</button>
+      </div>
+      <div id="gs-osm-results" style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;"></div>
+      <div id="gs-results" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;"></div>
+
+      <form id="custom-trail-form" class="hidden" style="padding-top:12px; border-top:1px solid var(--border-subtle);">
+        <div style="font-size:0.84rem; color:var(--accent-glacier); margin-bottom:10px;">填写路线参数即可加入全球路线库并自动参与你的能力匹配：</div>
+        <input type="hidden" id="ct-lat" />
+        <input type="hidden" id="ct-lon" />
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group"><label>路线名称</label><input id="ct-name" class="input-control" required /></div>
+          <div class="form-group"><label>国家</label><input id="ct-country" class="input-control" required /></div>
+        </div>
+        <div class="grid-3" style="gap:10px;">
+          <div class="form-group"><label>建议天数</label><input id="ct-days" type="number" value="3" min="1" max="25" class="input-control" required /></div>
+          <div class="form-group"><label>全程公里 (km)</label><input id="ct-km" type="number" step="0.5" value="36" class="input-control" required /></div>
+          <div class="form-group"><label>累计爬升 (m)</label><input id="ct-asc" type="number" value="1800" class="input-control" required /></div>
+        </div>
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group"><label>最高海拔 (m)</label><input id="ct-alt" type="number" value="2800" class="input-control" required /></div>
+          <div class="form-group"><label>最佳徒步季节</label><input id="ct-months" value="5-10月" class="input-control" /></div>
+        </div>
+        <button type="submit" class="btn btn-gold btn-block">➕ 保存至全球徒步路线库</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗 4：游客/自定义体能模拟调节器 ==================== -->
+  <div id="sim-modal" class="modal-backdrop hidden">
+    <div class="modal-panel" style="max-width:460px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <h3 style="font-size:1.1rem;">🎚️ 自定义模拟体能参数</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('sim-modal')">✕</button>
+      </div>
+      <form id="sim-form">
+        <div class="form-group"><label>单日舒适徒步里程 (km)</label><input id="sim-comfort-km" type="number" step="0.5" value="15" class="input-control" /></div>
+        <div class="form-group"><label>单日历史最大里程 (km)</label><input id="sim-max-km" type="number" step="0.5" value="22" class="input-control" /></div>
+        <div class="form-group"><label>单日最大累计爬升 (m)</label><input id="sim-max-asc" type="number" value="1200" class="input-control" /></div>
+        <div class="form-group"><label>曾适应最高海拔 (m)</label><input id="sim-max-alt" type="number" value="3500" class="input-control" /></div>
+        <div class="form-group"><label>预估最大摄氧量 VO2Max</label><input id="sim-vo2" type="number" value="50" class="input-control" /></div>
+        <button type="submit" class="btn btn-primary btn-block">应用参数并重算六维能力与路线匹配</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗 5：真实步道轨迹地图 · 卫星高程 · Windy 实时风场雨雪预览 ==================== -->
+  <div id="trail-preview-modal" class="modal-backdrop hidden">
+    <div class="modal-panel" style="max-width:880px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
+        <div>
+          <h3 id="tp-title" style="font-size:1.18rem;">真实路线轨迹与 Windy 山区气象</h3>
+          <div id="tp-subtitle" style="font-size:0.82rem; color:var(--text-secondary); margin-top:3px;"></div>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('trail-preview-modal')">✕</button>
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+        <button id="tp-btn-plan" class="btn btn-primary btn-sm">⚡ 按我的能力定制每日行程</button>
+        <a id="tp-btn-gpx" class="btn btn-gold btn-sm" href="#" download>⌚ 导出标准 .gpx 到高驰手表导航</a>
+      </div>
+
+      <div class="grid-2" style="gap:14px; margin-bottom:14px;">
+        <div>
+          <div style="font-size:0.82rem; font-weight:600; margin-bottom:6px; color:var(--accent-glacier);">🗺️ 真实山野步道轨迹与营地/垭口航点</div>
+          <div id="tp-map" class="map-container" style="height:270px;"></div>
+        </div>
+        <div>
+          <div style="font-size:0.82rem; font-weight:600; margin-bottom:6px; color:var(--accent-gold);">📈 卫星实测高程与坡度剖面曲线</div>
+          <div id="tp-elev-chart" class="chart-box" style="height:270px; background:rgba(8,16,29,0.55); border-radius:12px; padding:6px;"></div>
+        </div>
+      </div>
+
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <span style="font-size:0.84rem; font-weight:600; color:#7dd3fc;">🌪️ Windy 实时山区风场 · 雨雪雷达 · ECMWF 多日气象条</span>
+          <div class="filter-pills" style="margin-bottom:0;" id="windy-layer-pills">
+            <button type="button" class="pill-btn active" data-overlay="wind">💨 阵风风场</button>
+            <button type="button" class="pill-btn" data-overlay="rain">🌧️ 降雨雷暴</button>
+            <button type="button" class="pill-btn" data-overlay="snow">❄️ 降雪积雪</button>
+            <button type="button" class="pill-btn" data-overlay="clouds">☁️ 云底云量</button>
+            <button type="button" class="pill-btn" data-overlay="temp">🌡️ 山区气温</button>
+          </div>
+        </div>
+        <iframe id="tp-windy-iframe" style="width:100%; height:340px; border:1px solid var(--border-subtle); border-radius:12px; background:#0b1526;" frameborder="0" allowfullscreen></iframe>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/vendor/echarts.min.js"></script>
+  <script src="/static/vendor/leaflet.js"></script>
+  <script src="/static/js/standalone-engine.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# Virtual environments & caches
+.venv/
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.spec
+
+# Node / Capacitor generated build artifacts
+node_modules/
+www/
+android/
+scripts/cloudflared.exe
+
+# User private runtime database & encrypted secrets (NEVER commit!)
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/.secret_key
+data/system_settings.json
+!data/global_trails.json

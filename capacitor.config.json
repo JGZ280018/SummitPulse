@@ -1,0 +1,21 @@
+{
+  "appId": "com.summitpulse.coroshub",
+  "appName": "雪峰脉搏",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": [
+      "*.windy.com",
+      "*.coros.com",
+      "*.open-meteo.com",
+      "*.waymarkedtrails.org",
+      "*.autonavi.com",
+      "*.opentopomap.org"
+    ]
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

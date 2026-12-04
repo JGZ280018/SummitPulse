@@ -1,0 +1,24 @@
+{
+  "name": "SummitPulse · 雪峰脉搏徒步分析与规划",
+  "short_name": "雪峰脉搏",
+  "description": "高驰运动数据导入、六维徒步能力评估、全球路线规划与 Google 日历天气定时同步",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1320",
+  "theme_color": "#0f172a",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/static/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/static/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
